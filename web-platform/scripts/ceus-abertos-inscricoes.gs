@@ -26,7 +26,8 @@
  * REMA NIGHT
  *   Inscrição com nome, telefone e time(s). Cada pessoa recebe um comprovante
  *   (RN-001...) para enviar no WhatsApp da igreja; a coluna "Confirmou no
- *   WhatsApp" é marcada pela equipe. Mesmo telefone não entra duas vezes.
+ *   WhatsApp" é marcada pela equipe. Repetida = mesmo telefone E mesmo nome
+ *   (casal com um celular só consegue se inscrever).
  *   PAGAMENTO: ingresso de R$ 35 por Pix; colunas Valor (J), Pago (K, caixinha)
  *   e Obs. (L) no fim da aba. A presença mostra o "Pago" e o total de pagos.
  *   Fecha sozinha em REMA_NIGHT_ENCERRA_EM (04/12/2026, 22h). PRESENÇA: a aba
@@ -723,12 +724,16 @@ function criarPresencaRemaNight() {
 }
 
 /** Comprovante da linha já gravada com esse telefone (ou '' se não houver). */
-function codigoRemaNight(sheet, digitos) {
+function codigoRemaNight(sheet, digitos, nome) {
+  /* Repetida = mesmo telefone E mesmo nome. Só o telefone não basta: casal
+     ou família costuma usar um celular só, e a segunda pessoa era barrada. */
   var ultima = sheet.getLastRow();
   if (ultima < 2) return '';
-  var linhas = sheet.getRange(2, COL_TELEFONE_DIGITOS, ultima - 1, COL_CODIGO_RN - COL_TELEFONE_DIGITOS + 1).getValues();
+  var alvo = chaveNome(nome);
+  var linhas = sheet.getRange(2, 2, ultima - 1, COL_CODIGO_RN - 1).getValues(); // B..F
   for (var i = 0; i < linhas.length; i++) {
-    if (String(linhas[i][0]).replace(/\D/g, '') === digitos) return String(linhas[i][COL_CODIGO_RN - COL_TELEFONE_DIGITOS]);
+    var mesmoTel = String(linhas[i][2]).replace(/\D/g, '') === digitos;
+    if (mesmoTel && chaveNome(linhas[i][0]) === alvo) return String(linhas[i][COL_CODIGO_RN - 2]);
   }
   return '';
 }
@@ -852,7 +857,7 @@ function doPost(e) {
         return json({ ok: false, erro: 'dados incompletos' });
       }
       var sn = abaRemaNight(ss);
-      var jaTem = codigoRemaNight(sn, digitos);
+      var jaTem = codigoRemaNight(sn, digitos, nome);
       if (jaTem) {
         return json({ ok: true, duplicado: true, codigo: jaTem });
       }

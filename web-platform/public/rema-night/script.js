@@ -29,9 +29,7 @@ var RN = {
   whatsapp: '5567998318450',    // WhatsApp oficial da igreja
   whatsappVisivel: '(67) 99831-8450',
 
-  /* Mesmo Apps Script das outras inscrições (destino=rema-night). O site só
-     grava na planilha se a implantação responder aceitaRemaNight:true; antes
-     disso a inscrição vai inteira pelo WhatsApp. */
+  /* Mesmo Apps Script das outras inscrições (destino=rema-night). */
   inscricaoUrl: 'https://script.google.com/macros/s/AKfycbwTMAjrbR4CH8uhM6WUmjAm1GFQmzPCudRzaszOUDgw3Ush8IHJYpNkdw-_Wi6WYDuicg/exec'
 };
 
@@ -180,17 +178,22 @@ var RN = {
     }
     if (passouPrazo()) encerrar();
 
-    /* A planilha só é usada se a implantação já souber gravar o Rema Night.
-       O servidor também diz se o prazo acabou, e vale mais que o relógio do aparelho. */
-    var planilha = false;
-    var sondagem = RN.inscricaoUrl
-      ? fetch(RN.inscricaoUrl).then(function (r) { return r.json(); })
-          .then(function (res) {
-            planilha = !!(res && res.aceitaRemaNight);
-            if (res && res.remaNightAberto === false) encerrar();
-          })
-          .catch(function () { planilha = false; })
-      : Promise.resolve();
+    /* Consulta ao servidor só para saber se o prazo acabou. Ela NÃO decide mais
+       se a inscrição vai para a planilha: em alguns celulares essa consulta
+       falhava e a página mostrava um comprovante sem ter gravado nada. */
+    if (RN.inscricaoUrl) {
+      comTempo(fetch(RN.inscricaoUrl), 12000).then(function (r) { return r.json(); })
+        .then(function (res) { if (res && res.remaNightAberto === false) encerrar(); })
+        .catch(function () {});
+    }
+
+    /* fetch com tempo limite: rede ruim não deixa a tela presa em "Enviando…" */
+    function comTempo(promessa, ms) {
+      return new Promise(function (ok, falha) {
+        var t = setTimeout(function () { falha(new Error('tempo esgotado')); }, ms);
+        promessa.then(function (v) { clearTimeout(t); ok(v); }, function (e) { clearTimeout(t); falha(e); });
+      });
+    }
 
     var enviandoAgora = false;
     function enviando(on) {
@@ -216,7 +219,7 @@ var RN = {
         '• Nome: ' + dados.nome,
         '• Telefone: ' + dados.telefone,
         '• Time: ' + dados.times.join(', '),
-        '• Comprovante da inscrição: ' + dados.codigo,
+        '• Comprovante da inscrição: ' + (dados.codigo || 'a confirmar (a página não recebeu o número)'),
         '• Ingresso: ' + RN.valor + ' pago via Pix (segue o comprovante do pagamento)',
         '• Evento: ' + [RN.data, RN.horario, RN.local].filter(Boolean).join(' · ') + (RN.traje ? ' · Dress code ' + RN.traje.toLowerCase() : ''),
         '',
@@ -227,10 +230,10 @@ var RN = {
     }
 
     function mostrarComprovante(opts) {
-      document.getElementById('cpTag').textContent = opts.duplicado ? 'Você já estava inscrito' : 'Inscrição recebida';
+      document.getElementById('cpTag').textContent = opts.duplicado ? 'Você já estava inscrito' : (opts.semResposta ? 'Inscrição enviada' : 'Inscrição recebida');
       document.getElementById('cpQuem').textContent = dados.nome;
       document.getElementById('cpTimes').textContent = dados.times.join(' · ');
-      document.getElementById('cpCod').textContent = dados.codigo;
+      document.getElementById('cpCod').textContent = dados.codigo || 'a confirmar pela igreja';
       document.getElementById('cpQuando').textContent = [RN.data, RN.horario, RN.local].filter(Boolean).join(' · ');
       var dress = document.getElementById('cpDress');
       dress.hidden = !RN.traje;
@@ -265,41 +268,47 @@ var RN = {
         telefone: fZap.value.trim(),
         digitos: fZap.value.replace(/\D/g, ''),
         times: ts,
-        codigo: 'RN-' + fZap.value.replace(/\D/g, '').slice(-4) // provisório; o servidor devolve o oficial
+        codigo: '' // só o servidor dá o número (RN-001, RN-002...)
       };
       enviando(true);
       aviso('Enviando sua inscrição…');
 
-      sondagem.then(function () {
-        if (!planilha) { enviando(false); aviso(''); mostrarComprovante({}); return; }
-        var d = new URLSearchParams();
-        d.set('destino', 'rema-night');
-        d.set('nome', dados.nome);
-        d.set('telefone', dados.telefone);
-        d.set('times', dados.times.join(', '));
-        d.set('consentimento', 'Sim');
-        d.set('origem', 'site');
-        /* form-urlencoded: sem preflight CORS (o Apps Script não responde
-           preflight). Se o navegador não deixar ler a resposta, reenvia em
-           no-cors; o servidor barra duplicidade pelo telefone. */
-        return fetch(RN.inscricaoUrl, { method: 'POST', body: d })
-          .then(function (r) { return r.json(); })
-          .then(function (res) {
-            if (res && res.erro === 'rema-night-encerrado') { enviando(false); encerrar(); return; }
-            if (res && res.ok === false) throw new Error(res.erro || 'falha');
-            if (res && res.codigo) dados.codigo = res.codigo;
-            enviando(false); aviso('');
-            mostrarComprovante({ duplicado: !!(res && res.duplicado) });
-          })
-          .catch(function () {
-            return fetch(RN.inscricaoUrl, { method: 'POST', mode: 'no-cors', body: d })
-              .then(function () { enviando(false); aviso(''); mostrarComprovante({}); })
-              .catch(function () {
-                enviando(false);
-                aviso('Não conseguimos enviar agora. Verifique sua internet e tente de novo.', 'err-t');
-              });
-          });
-      });
+      var d = new URLSearchParams();
+      d.set('destino', 'rema-night');
+      d.set('nome', dados.nome);
+      d.set('telefone', dados.telefone);
+      d.set('times', dados.times.join(', '));
+      d.set('consentimento', 'Sim');
+      d.set('origem', 'site');
+
+      /* 1) envio normal, lendo a resposta (traz o número do comprovante).
+         2) se o navegador não deixar ler a resposta (acontece em alguns
+            celulares com conta Google logada) ou a rede travar, reenvia em
+            no-cors: a inscrição é gravada, só não dá para ler o número.
+            O servidor não duplica: mesmo telefone + mesmo nome = mesma pessoa.
+         3) se nem isso sair, avisa e libera o botão para tentar de novo. */
+      comTempo(fetch(RN.inscricaoUrl, { method: 'POST', body: d }), 20000)
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (res && res.erro === 'rema-night-encerrado') { enviando(false); aviso(''); encerrar(); return; }
+          if (res && res.ok === false) {
+            enviando(false);
+            aviso(res.erro === 'dados incompletos' ? 'Confira nome, telefone e time e tente de novo.' : 'Não conseguimos registrar agora. Tente de novo em instantes.', 'err-t');
+            return;
+          }
+          if (res && res.codigo) dados.codigo = res.codigo;
+          enviando(false); aviso('');
+          mostrarComprovante({ duplicado: !!(res && res.duplicado) });
+        })
+        .catch(function () {
+          aviso('Conexão lenta, tentando de outro jeito…');
+          return comTempo(fetch(RN.inscricaoUrl, { method: 'POST', mode: 'no-cors', body: d }), 20000)
+            .then(function () { enviando(false); aviso(''); mostrarComprovante({ semResposta: true }); })
+            .catch(function () {
+              enviando(false);
+              aviso('Não conseguimos enviar. Verifique sua internet e toque em “Confirmar minha inscrição” de novo.', 'err-t');
+            });
+        });
     });
 
     /* ---------- convite em imagem (para guardar ou anexar) ---------- */

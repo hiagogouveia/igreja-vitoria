@@ -1,0 +1,21 @@
+const { carregar } = require('./simulador-planilha');
+let falhas = 0;
+function confere(nome, cond) { console.log((cond ? 'ok    ' : 'FALHOU') + '  ' + nome); if (!cond) falhas++; }
+const base = { destino: 'rema-night', consentimento: 'Sim', times: 'Kids' };
+const { post, abas } = carregar('2026-12-03T12:00:00-04:00');
+const a = post({ ...base, nome: 'Maria Exemplo da Silva', telefone: '(11) 90000-0001' });
+confere('1ª pessoa grava com número RN-001', a.ok && !a.duplicado && a.codigo === 'RN-001');
+const b = post({ ...base, nome: 'João Exemplo dos Santos', telefone: '(11) 90000-0001', times: 'Louvor' });
+confere('2ª pessoa com o MESMO telefone também grava (casal)', b.ok && !b.duplicado && b.codigo === 'RN-002');
+const c = post({ ...base, nome: 'joão  exemplo dos santos', telefone: '11900000001' });
+confere('mesma pessoa de novo (nome em minúsculas) é reconhecida como repetida', c.ok && c.duplicado && c.codigo === 'RN-002');
+const d = post({ ...base, nome: 'Maria Exemplo da Silva', telefone: '11 90000 0001' });
+confere('repetida devolve o número original', d.duplicado && d.codigo === 'RN-001');
+confere('planilha tem só 2 inscrições', abas['Rema Night'].getLastRow() - 1 === 2);
+confere('presença tem as 2 pessoas', abas['Rema Night · Presença'].getLastRow() - 2 === 2);
+const e = post({ ...base, nome: 'Fulano', telefone: '9999' });
+confere('telefone curto é recusado', e.ok === false);
+const fim = carregar('2026-12-04T22:00:00-04:00');
+confere('depois de 04/12 22h recusa', fim.post({ ...base, nome: 'Atrasado Silva', telefone: '(67) 99999-1111' }).erro === 'rema-night-encerrado');
+console.log(falhas ? '\n' + falhas + ' falha(s)' : '\ntudo certo');
+process.exit(falhas ? 1 : 0);
