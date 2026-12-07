@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
       // tiver o link antigo cai na home.
       { source: '/caravana', destination: '/', permanent: false },
       { source: '/caravana/:path*', destination: '/', permanent: false },
+      // O Rema Night (05/12/2026) já aconteceu e a página saiu do ar: quem tiver
+      // o link antigo cai na home.
+      { source: '/rema-night', destination: '/', permanent: false },
+      { source: '/rema-night/:path*', destination: '/', permanent: false },
       // Página de pagamento de demonstração removida (não cobrava nada de verdade):
       // a contribuição é pelo PIX, em /contribua.
       { source: '/contribua-pagamento', destination: '/contribua', permanent: true },
